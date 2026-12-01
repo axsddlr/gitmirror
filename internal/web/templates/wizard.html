@@ -154,7 +154,7 @@
   </fieldset>
   <fieldset class="choices">
     <legend>Actions in the copy</legend>
-    <label class="choice"><input type="checkbox" name="noactions" value="1"{{if $w.DisableActions}} checked{{end}}> Do not let the copied workflows run <span class="hint-inline">Off by default. The workflow files are copied with the code, but Actions are turned off in the copy so nothing runs there. Needs admin rights on the destination.</span></label>
+    <label class="choice"><input type="checkbox" name="keepactions" value="1"{{if $w.KeepActions}} checked{{end}}> Keep Actions enabled in the copy <span class="hint-inline">Actions are turned off in the copy by default, so the workflow files that come with the code cannot run there (the files are still copied). Tick this to leave them running. Turning them off needs admin rights on the destination.</span></label>
   </fieldset>
   <div class="field{{if $e.name}} has-error{{end}}">
     <label for="name">Name of this mirror</label>
@@ -177,7 +177,7 @@
     {{- with $v.KeepReleases}}
     <dt>Releases</dt><dd>Only the newest {{.}}; older copied releases are deleted</dd>
     {{- end}}
-    {{- if $w.DisableActions}}
+    {{- if $v.ActionsOff}}
     <dt>Actions</dt><dd>Turned off in the copy; the workflow files are still copied</dd>
     {{- end}}
   </dl>

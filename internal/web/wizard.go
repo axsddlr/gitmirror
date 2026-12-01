@@ -96,9 +96,10 @@ type wizard struct {
 	Visibility string
 	Interval   string
 	Adopt      bool
-	// DisableActions turns Actions off in the copy, so the workflow files
-	// that come with the code cannot run there.
-	DisableActions bool
+	// KeepActions is the opt-in for Actions: they are off in the copy unless
+	// this is ticked, so the workflow files that come with the code cannot
+	// run there.
+	KeepActions bool
 	// KeepReleases is the "keep only the newest N releases" field as typed;
 	// "" or "0" keeps them all.
 	KeepReleases string
@@ -162,7 +163,7 @@ func readWizard(f *Form) *wizard {
 		FilterSet: v.Get("filterset") == "1", Dst: get("dst"), DstOwner: get("dstowner"), Naming: get("naming"),
 		DstName: get("dstname"), Visibility: get("visibility"), Interval: get("interval"), Adopt: v.Get("adopt") == "1",
 		Name: get("name"), OptsSet: v.Get("optsset") == "1", KeepReleases: get("keepreleases"),
-		DisableActions: v.Get("noactions") == "1",
+		KeepActions: v.Get("keepactions") == "1",
 	}
 	for _, p := range v["repo"] {
 		if p = strings.TrimSpace(p); p != "" && !slices.Contains(w.Picked, p) {
@@ -244,7 +245,7 @@ func (w *wizard) hidden(step string, shownRepos []string) []kv {
 		add("visibility", w.Visibility)
 		add("interval", w.Interval)
 		flag("adopt", w.Adopt)
-		flag("noactions", w.DisableActions)
+		flag("keepactions", w.KeepActions)
 		add("keepreleases", w.KeepReleases)
 		add("name", w.Name)
 	}
@@ -511,8 +512,10 @@ func (w *wizard) keepReleases() (int, bool) {
 // rule builds the mirror rule of a validated wizard.
 func (w *wizard) rule() config.Rule {
 	r := config.Rule{Name: w.Name, Interval: w.Interval, Visibility: w.Visibility, Adopt: w.Adopt,
-		DisableActions: w.DisableActions,
-		Include:        append([]string{config.FeatureGit}, w.Features...)}
+		Include: append([]string{config.FeatureGit}, w.Features...)}
+	if w.KeepActions {
+		r.DisableActions = ptr(false)
+	}
 	if n, _ := w.keepReleases(); n > 0 && slices.Contains(w.Features, config.FeatureReleases) {
 		r.KeepReleases = n
 	}
@@ -555,7 +558,7 @@ func (w *wizard) rule() config.Rule {
 func wizardFromRule(cfg *config.Config, r config.Rule) *wizard {
 	eff := r.Effective(cfg.Defaults)
 	w := &wizard{Edit: r.Name, Step: stepFrom, Src: r.From.Forge, Dst: r.To.Forge, Name: r.Name,
-		Visibility: eff.Visibility, Interval: r.Interval, Adopt: r.Adopt, DisableActions: r.DisableActions,
+		Visibility: eff.Visibility, Interval: r.Interval, Adopt: r.Adopt, KeepActions: !eff.DisableActions,
 		FilterSet: true, OptsSet: true, Naming: namingSame}
 	if w.Interval == "" {
 		w.Interval = cfg.Defaults.Interval
@@ -659,6 +662,27 @@ type wizardView struct {
 	Every     string
 	// KeepReleases is the release limit of the rule being saved (0: all).
 	KeepReleases int
+	// ActionsOff is the rule's effective "turn Actions off in the copy"
+	// policy, after the opt-in and the defaults.
+	ActionsOff bool
+}
+
+// actionsOff is the rule's effective "turn Actions off in the copy" policy:
+// on by default, off when the wizard opts in or the defaults do. An edit
+// pre-fills KeepActions from the rule's effective value, so its checkbox
+// already carries the decision.
+func actionsOff(snap *app.Snapshot, wz *wizard) bool {
+	off := true
+	if d := snap.Config.Defaults.DisableActions; d != nil {
+		off = *d
+	}
+	switch {
+	case wz.KeepActions:
+		return false
+	case wz.Edit != "":
+		return !wz.KeepActions
+	}
+	return off
 }
 
 func (u *UI) renderWizard(w http.ResponseWriter, r *http.Request, f *Form, wz *wizard, step string, status int) {
@@ -671,6 +695,7 @@ func (u *UI) renderWizardWith(w http.ResponseWriter, r *http.Request, f *Form, w
 	ctx := r.Context()
 	snap := u.App.Snapshot()
 	v := &wizardView{W: wz, Step: step, StepNo: stepIndex(step) + 1, Preview: pv}
+	v.ActionsOff = actionsOff(snap, wz)
 	for _, s := range wizardSteps {
 		v.Steps = append(v.Steps, choice{Value: s.id, Label: s.label, Checked: s.id == step})
 	}

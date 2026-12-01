@@ -9,7 +9,8 @@ import (
 	"gitmirror/internal/state"
 )
 
-// DisableActions turns Actions off in the copy. The setting is applied in the
+// The effective disable_actions setting turns Actions off in the copy (it is
+// on by default in the config; false is the opt-in). It is applied in the
 // prepare step, so it also holds when the settings step is not included, and a
 // dry run only plans it.
 func TestDisableActions(t *testing.T) {
@@ -19,7 +20,7 @@ func TestDisableActions(t *testing.T) {
 	s.push("main")
 	p := h.pair(s, settings("git", "releases")) // no settings step
 
-	// A first run without the option leaves Actions alone.
+	// Opted in (disable_actions: false): the engine leaves Actions alone.
 	wantStatus(t, h.sync(p, Options{}), state.RunOK)
 	if h.dst.ActionsOff("mirrors", "proj") {
 		t.Fatal("Actions off without disable_actions")

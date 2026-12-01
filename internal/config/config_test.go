@@ -150,6 +150,8 @@ func TestDefaultsFilled(t *testing.T) {
 
 		MaxRefDeletions:        5,
 		MaxRefDeletionsPercent: 50,
+		// Actions are off in a copy by default.
+		DisableActions: true,
 	}
 	if c.Defaults.DeletionGrace != "24h" {
 		t.Errorf("defaults deletion_grace = %q, want 24h", c.Defaults.DeletionGrace)

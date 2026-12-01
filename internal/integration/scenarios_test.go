@@ -768,8 +768,8 @@ func (s *suite) testAdopt(t *testing.T) {
 
 // ---- scenario: Actions turned off in the copy ----
 
-// A rule with disable_actions copies the code as usual but leaves Actions off
-// at the destination, so the workflow files it brought cannot run there.
+// A copy has Actions off by default, so the workflow files it brought cannot
+// run there; a rule opts in to keeping them with disable_actions: false.
 func (s *suite) testDisableActions(t *testing.T) {
 	a, b := s.a, s.b
 	s.seed(t, a, "alice", "s11", "with workflows")
@@ -777,7 +777,6 @@ func (s *suite) testDisableActions(t *testing.T) {
 - name: s11
   from: {forge: a, repo: alice/s11}
   to: {forge: b, repo: mirrors/s11}
-  disable_actions: true
 `)
 	r := m.one("b:mirrors/s11")
 	wantStatus(t, r, state.RunOK)

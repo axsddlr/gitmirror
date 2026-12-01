@@ -144,6 +144,10 @@ type Defaults struct {
 	// non-nil. Count >= 0, percent 1..100.
 	MaxRefDeletions        *int `yaml:"max_ref_deletions"`
 	MaxRefDeletionsPercent *int `yaml:"max_ref_deletions_percent"`
+	// DisableActions turns Actions off in every copy, so the workflow files
+	// that come with the code cannot run there (the files stay). A rule opts
+	// in to keeping them with disable_actions: false. Default true.
+	DisableActions *bool `yaml:"disable_actions"`
 }
 
 // Git configures how gitmirror runs git and git-lfs.
@@ -226,9 +230,11 @@ type Rule struct {
 	MaxRefDeletions *int `yaml:"max_ref_deletions" json:"max_ref_deletions,omitempty"`
 	// MaxRefDeletionsPercent overrides Defaults.MaxRefDeletionsPercent when non-nil.
 	MaxRefDeletionsPercent *int `yaml:"max_ref_deletions_percent" json:"max_ref_deletions_percent,omitempty"`
-	// DisableActions turns Actions off in the destination repository, so the
-	// workflow files copied with the code cannot run there. The files stay.
-	DisableActions bool `yaml:"disable_actions" json:"disable_actions,omitempty"`
+	// DisableActions overrides Defaults.DisableActions when non-nil; it is
+	// the opt-in for keeping Actions: the default leaves them off in the
+	// copy, so the workflow files that come with the code cannot run there.
+	// The files are still copied.
+	DisableActions *bool `yaml:"disable_actions" json:"disable_actions,omitempty"`
 	// Adopt allows writing to a destination repo this tool did not create.
 	Adopt bool `yaml:"adopt" json:"adopt,omitempty"`
 	// AllowPublish allows visibility "match-source" to make an adopted
@@ -323,13 +329,21 @@ func (s RuleSettings) Includes(feature string) bool {
 // It assumes a validated config; an unparsable interval or deletion grace
 // yields zero.
 func (r Rule) Effective(d Defaults) RuleSettings {
+	// Actions are off in a copy unless the rule or the defaults opt in.
+	disableActions := true
+	if d.DisableActions != nil {
+		disableActions = *d.DisableActions
+	}
+	if r.DisableActions != nil {
+		disableActions = *r.DisableActions
+	}
 	s := RuleSettings{
 		Include:               append([]string(nil), d.Include...),
 		Visibility:            d.Visibility,
 		OnSourceDeleted:       d.OnSourceDeleted,
 		DeleteMissingReleases: d.DeleteMissingReleases,
 		KeepReleases:          r.KeepReleases,
-		DisableActions:        r.DisableActions,
+		DisableActions:        disableActions,
 		Adopt:                 r.Adopt,
 		AllowPublish:          r.AllowPublish,
 	}

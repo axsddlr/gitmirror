@@ -50,6 +50,7 @@
       <li>Webhooks set up by gitmirror: <code>write:repository</code> (<code>write:organization</code> for organisations), and the account must be an admin of the repository.</li>
     </ul>
   </details>
+  <p class="muted">Actions are turned off in every copy by default, so the workflow files that come with the code cannot run there. Changing a repository's Actions setting needs admin rights on it; a token without them stops a copy at its first step, and that mirror can opt in to leaving Actions alone with <code>disable_actions: false</code>.</p>
 </section>
 </div>
 {{end}}
