@@ -81,6 +81,7 @@ type world struct {
 	fileDst      *fake.Provider
 	home         string
 	syncCalls    []string
+	syncPrune    []string
 	syncAllCalls int
 	mu           sync.Mutex
 }
@@ -113,6 +114,12 @@ func newWorld(t *testing.T, yaml string) *world {
 			w.syncCalls = append(w.syncCalls, rule)
 			return nil
 		}
+		u.SyncNowAllowPrune = func(rule string) error {
+			w.mu.Lock()
+			defer w.mu.Unlock()
+			w.syncPrune = append(w.syncPrune, rule)
+			return nil
+		}
 		u.SyncAll = func() error {
 			w.mu.Lock()
 			defer w.mu.Unlock()
@@ -129,6 +136,13 @@ func (w *world) synced() []string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return slices.Clone(w.syncCalls)
+}
+
+// syncedPrune lists the mirrors started with the one-off allow-deletions run.
+func (w *world) syncedPrune() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.syncPrune)
 }
 
 // addSites stores the two UI sites directly (as if added in the UI).

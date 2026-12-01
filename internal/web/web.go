@@ -45,6 +45,11 @@ type UI struct {
 	SyncNow func(rule string) error
 	// SyncAll, when set, queues a sync of every mirror right away.
 	SyncAll func() error
+	// SyncNowAllowPrune, when set, queues a sync of one mirror that may
+	// delete destination branches and tags beyond the guard (the one-off
+	// equivalent of `gitmirror sync --allow-prune`). The flag applies to that
+	// run only.
+	SyncNowAllowPrune func(rule string) error
 
 	once     sync.Once
 	handler  http.Handler

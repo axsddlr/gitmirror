@@ -31,8 +31,9 @@ destroy data.
   run is aborted and the destination is not pruned.
 * **Mass ref deletion guard.** A run that would delete more than `max_ref_deletions` (default 5)
   destination branches/tags **and** more than `max_ref_deletions_percent` (default 50) percent of
-  them is aborted before anything is pushed. If the source really dropped them, run
-  `gitmirror sync --allow-prune` once (logged, and noted in the git step detail).
+  them is aborted before anything is pushed. If the source really dropped them, use **Allow the
+  deletions** on the copy's page in the web UI, or run `gitmirror sync --allow-prune` once
+  (logged, and noted in the git step detail). Either way the bypass is for that one run.
 * **Mirrored content cannot steer git-lfs.** LFS transfers are pinned to the source's and
   destination's own LFS endpoints; a `.lfsconfig` in a mirrored repository is ignored.
 * **No cross-host redirects.** git does not follow HTTP redirects (`http.followRedirects=false`),
@@ -438,8 +439,9 @@ Not yet confirmed: whether GitHub rejects a push that touches `.github/workflows
   Once LFS works again, the next run copies the missing LFS objects even if no ref changed (the
   state store remembers for which refs LFS last completed).
 * **"sync would delete N of M destination refs ... refusing to push".** The mass ref deletion guard
-  tripped. Check the source; if the deletions are intended, run `gitmirror sync --allow-prune` once
-  (optionally with `--repo OWNER/NAME`), or raise `max_ref_deletions` / `max_ref_deletions_percent`.
+  tripped. Check the source; if the deletions are intended, open the copy's page in the web UI and
+  use **Allow the deletions**, or run `gitmirror sync --allow-prune` once (optionally with
+  `--repo OWNER/NAME`); alternatively raise `max_ref_deletions` / `max_ref_deletions_percent`.
 * **"source has no refs but previously had N; refusing to prune destination".** The empty-source guard
   tripped (outage, lost access or a truly emptied repo). Investigate; the destination was not touched.
 * **`forges.<name>.token: ${VAR} resolved to an empty value`** (same for `server.webhook_secret`): the

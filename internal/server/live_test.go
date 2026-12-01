@@ -147,14 +147,14 @@ func TestRemovedRuleLeavesScheduledQueue(t *testing.T) {
 	nextSchedule(t, changes)
 
 	f.src.arm()
-	s.enqueueScheduled("r1")
+	s.enqueueScheduled("r1", false)
 	select {
 	case <-f.src.entered:
 	case <-time.After(30 * time.Second):
 		t.Fatal("job did not start")
 	}
-	s.enqueueScheduled("ui1")
-	s.enqueueScheduled("r2")
+	s.enqueueScheduled("ui1", false)
+	s.enqueueScheduled("r2", false)
 	if err := f.app.UpdateUI(context.Background(), func(u *app.UIConfig) error { return u.DeleteRule("ui1") }); err != nil {
 		t.Fatal(err)
 	}

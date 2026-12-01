@@ -150,7 +150,7 @@ func (s *Server) route(cfg *config.Config, forgeName string, ev *forge.Event) bo
 			continue
 		}
 		if (r.From.Owner != "" && strings.EqualFold(r.From.Owner, ev.Owner)) || r.From.StarredBy != "" {
-			s.enqueueScheduled(r.Name)
+			s.enqueueScheduled(r.Name, false)
 			queued = true
 		}
 	}

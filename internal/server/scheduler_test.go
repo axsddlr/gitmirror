@@ -91,10 +91,10 @@ func TestScheduledLaneCoalescesQueuedRule(t *testing.T) {
 	f := newFixture(t)
 	s := f.server()
 	s.init()
-	s.enqueueScheduled("r1")
-	s.enqueueScheduled("r1")
-	s.enqueueScheduled("r2")
-	s.enqueueScheduled("r1")
+	s.enqueueScheduled("r1", false)
+	s.enqueueScheduled("r1", false)
+	s.enqueueScheduled("r2", false)
+	s.enqueueScheduled("r1", false)
 	if got := s.queuedRules(); !slices.Equal(got, []string{"r1", "r2"}) {
 		t.Fatalf("queue = %v, want [r1 r2]", got)
 	}
@@ -108,16 +108,16 @@ func TestScheduledLaneRerunsRunningRuleOnce(t *testing.T) {
 	f.start(s)
 
 	f.src.arm()
-	s.enqueueScheduled("r1")
+	s.enqueueScheduled("r1", false)
 	select {
 	case <-f.src.entered:
 	case <-time.After(30 * time.Second):
 		t.Fatal("job did not start")
 	}
 	// r1 is running: three triggers yield exactly one pending rerun.
-	s.enqueueScheduled("r1")
-	s.enqueueScheduled("r1")
-	s.enqueueScheduled("r1")
+	s.enqueueScheduled("r1", false)
+	s.enqueueScheduled("r1", false)
+	s.enqueueScheduled("r1", false)
 	if got := s.queuedRules(); !slices.Equal(got, []string{"r1"}) {
 		t.Fatalf("queue while running = %v, want [r1]", got)
 	}

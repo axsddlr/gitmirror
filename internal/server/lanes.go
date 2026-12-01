@@ -20,13 +20,32 @@ const (
 	laneWebhook   = "webhook"   // targeted repo syncs (never reconcile)
 )
 
+// schedItem is one waiting full sync of a rule. allowPrune is set only by an
+// explicit request to let the run delete destination refs beyond the guard.
+type schedItem struct {
+	rule       string
+	allowPrune bool
+}
+
 // enqueueScheduled queues a full sync of rule. A rule already waiting is not
-// queued twice. The queue never holds the running job, so a trigger while
-// the rule runs queues exactly one rerun that starts when it finishes.
-func (s *Server) enqueueScheduled(rule string) {
+// queued twice; a later request that allows deletions upgrades the waiting
+// item so the explicit request is not lost. The queue never holds the running
+// job, so a trigger while the rule runs queues exactly one rerun that starts
+// when it finishes.
+func (s *Server) enqueueScheduled(rule string, allowPrune bool) {
 	s.mu.Lock()
-	if !slices.Contains(s.schedQueue, rule) {
-		s.schedQueue = append(s.schedQueue, rule)
+	queued := false
+	for i := range s.schedQueue {
+		if s.schedQueue[i].rule == rule {
+			if allowPrune {
+				s.schedQueue[i].allowPrune = true
+			}
+			queued = true
+			break
+		}
+	}
+	if !queued {
+		s.schedQueue = append(s.schedQueue, schedItem{rule: rule, allowPrune: allowPrune})
 	}
 	n := len(s.schedQueue)
 	s.mu.Unlock()
@@ -39,11 +58,18 @@ func (s *Server) enqueueScheduled(rule string) {
 // unknown rule is an error wrapping app.ErrNoMatch. Safe to call before Run;
 // the job then starts once Run does.
 func (s *Server) SyncNow(rule string) error {
+	return s.SyncNowAllowPrune(rule, false)
+}
+
+// SyncNowAllowPrune is SyncNow with the mass ref deletion guard bypassed for
+// that one run, like the CLI's --allow-prune (the web UI's "allow deletions"
+// action). The flag never persists: later runs guard again.
+func (s *Server) SyncNowAllowPrune(rule string, allowPrune bool) error {
 	s.init()
 	if s.App.Config().RuleOrigin(rule) == "" {
 		return fmt.Errorf("%w: unknown rule %q", app.ErrNoMatch, rule)
 	}
-	s.enqueueScheduled(rule)
+	s.enqueueScheduled(rule, allowPrune)
 	return nil
 }
 
@@ -52,16 +78,33 @@ func (s *Server) SyncNow(rule string) error {
 func (s *Server) SyncAll() error {
 	s.init()
 	for _, r := range s.App.Config().Rules {
-		s.enqueueScheduled(r.Name)
+		s.enqueueScheduled(r.Name, false)
 	}
 	return nil
+}
+
+// queuedPrune reports whether rule is waiting with the one-off allow-prune
+// flag set (tests; the queue is otherwise internal).
+func (s *Server) queuedPrune(rule string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, it := range s.schedQueue {
+		if it.rule == rule {
+			return it.allowPrune
+		}
+	}
+	return false
 }
 
 // queuedRules returns the scheduled lane's waiting rules in order.
 func (s *Server) queuedRules() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return slices.Clone(s.schedQueue)
+	out := make([]string, len(s.schedQueue))
+	for i, it := range s.schedQueue {
+		out[i] = it.rule
+	}
+	return out
 }
 
 // enqueueWebhook queues a targeted sync of repo under rule after Debounce.
@@ -119,13 +162,13 @@ func (s *Server) scheduledWorker(ctx context.Context) {
 			}
 			continue
 		}
-		rule := s.schedQueue[0]
+		item := s.schedQueue[0]
 		s.schedQueue = s.schedQueue[1:]
 		n := len(s.schedQueue)
 		s.busyLanes[laneScheduled] = true
 		s.mu.Unlock()
 		s.m.queue.WithLabelValues(laneScheduled).Set(float64(n))
-		s.runJob(ctx, laneScheduled, Job{Rules: []string{rule}, Trigger: "schedule"})
+		s.runJob(ctx, laneScheduled, Job{Rules: []string{item.rule}, Trigger: "schedule", AllowPrune: item.allowPrune})
 		s.setBusy(laneScheduled, false)
 	}
 }
@@ -197,7 +240,9 @@ func (s *Server) runJob(ctx context.Context, lane string, j Job) {
 				log.Error("server: panic in job", "panic", v, "stack", string(debug.Stack()))
 			}
 		}()
-		res, err = s.App.Sync(ctx, j.Rules, j.Repos, false, j.Trigger)
+		res, err = s.App.SyncWith(ctx, app.SyncRequest{
+			Rules: j.Rules, Repos: j.Repos, Trigger: j.Trigger, AllowPrune: j.AllowPrune,
+		})
 	}()
 	if err != nil {
 		log.Error("server: job failed", "err", err)
@@ -303,7 +348,7 @@ func (s *Server) scheduler(ctx context.Context) {
 		now = s.Clock.Now()
 		for _, name := range order {
 			if e := sched[name]; !e.next.After(now) {
-				s.enqueueScheduled(name)
+				s.enqueueScheduled(name, false)
 				e.next = now.Add(s.jitter(e.every))
 			}
 		}
@@ -402,7 +447,7 @@ func (s *Server) applyRuleChanges(old, cur *config.Config) {
 		return
 	}
 	s.mu.Lock()
-	s.schedQueue = slices.DeleteFunc(s.schedQueue, func(r string) bool { return removed[r] })
+	s.schedQueue = slices.DeleteFunc(s.schedQueue, func(it schedItem) bool { return removed[it.rule] })
 	s.whOrder = slices.DeleteFunc(s.whOrder, func(it *whItem) bool {
 		if slices.ContainsFunc(it.job.Rules, func(r string) bool { return removed[r] }) {
 			delete(s.whPending, it.key)

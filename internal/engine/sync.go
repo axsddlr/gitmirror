@@ -525,6 +525,11 @@ func (r *pairRun) syncGit(ctx context.Context) bool {
 	return true
 }
 
+// MassDeletionMarker appears in every massDeletionError message. Stored run
+// errors are strings, so the web UI recognises the guard (and offers a
+// one-off allow-prune run) by this marker.
+const MassDeletionMarker = "refusing to push"
+
 // massDeletionError is returned by the deletion check when a push would
 // delete too many destination refs.
 type massDeletionError struct {
@@ -533,8 +538,9 @@ type massDeletionError struct {
 
 func (e *massDeletionError) Error() string {
 	return fmt.Sprintf("sync would delete %d of %d destination refs (guard: more than %d refs and more than %d%%); "+
-		"refusing to push. If the source really dropped them, run `gitmirror sync --allow-prune` once",
-		e.n, e.total, e.maxRefs, e.maxPercent)
+		"%s. If the source really dropped them, allow it once: `gitmirror sync --allow-prune`, "+
+		"or the allow-deletions action on the copy's page in the web UI",
+		e.n, e.total, e.maxRefs, e.maxPercent, MassDeletionMarker)
 }
 
 // massDeletion returns a *massDeletionError when deleting n of the

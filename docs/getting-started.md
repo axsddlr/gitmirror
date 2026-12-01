@@ -436,7 +436,8 @@ time, use `2`.
 * The [Troubleshooting](reference.md#troubleshooting) section of the reference explains each
   message. A failed copy is tried again at the next scheduled time; you do not need to clean up.
 * If the safety guard stops a copy ("sync would delete N of M destination refs"), check the
-  original. If the deletions are real, stop `serve` and run
+  original. If the deletions are real, open the copy's **Details** page and tick **I removed those
+  branches and tags from the original on purpose**; or, with a CLI-only setup, stop `serve` and run
   `gitmirror sync --allow-prune --repo OWNER/NAME` once.
 * Originals that are deleted are kept as copies by default. To archive or delete their copies, set
   `on_source_deleted` under `defaults:` in the config file (see

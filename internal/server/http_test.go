@@ -124,7 +124,7 @@ func TestGracefulShutdownWaitsForRunningJob(t *testing.T) {
 	r := f.start(s)
 
 	f.src.arm()
-	s.enqueueScheduled("r1")
+	s.enqueueScheduled("r1", false)
 	select {
 	case <-f.src.entered:
 	case <-time.After(30 * time.Second):
@@ -162,7 +162,7 @@ func TestShutdownTimeoutCancelsJob(t *testing.T) {
 	r := f.start(s)
 
 	f.src.arm() // never opened
-	s.enqueueScheduled("r1")
+	s.enqueueScheduled("r1", false)
 	select {
 	case <-f.src.entered:
 	case <-time.After(30 * time.Second):

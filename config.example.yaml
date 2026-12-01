@@ -75,7 +75,8 @@ defaults:
   # Mass ref deletion guard: a run that would delete more than
   # max_ref_deletions branches/tags AND more than max_ref_deletions_percent
   # percent of the destination's branches/tags is aborted before pushing.
-  # `gitmirror sync --allow-prune` bypasses it once. Defaults: 5 and 50.
+  # `gitmirror sync --allow-prune` bypasses it once; so does the "Allow the
+  # deletions" action on the copy's page in the web UI. Defaults: 5 and 50.
   # max_ref_deletions >= 0; max_ref_deletions_percent 1..100.
   max_ref_deletions: 5
   max_ref_deletions_percent: 50

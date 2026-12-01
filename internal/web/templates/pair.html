@@ -11,6 +11,18 @@
     <dt>Last copied</dt><dd>{{if $p.LastAbs}}<time title="{{$p.LastAbs}}">{{$p.Last}}</time>{{else}}{{$p.Last}}{{end}}</dd>
   </dl>
 </section>
+{{if .Data.CanPrune}}
+<section class="card">
+  <h2>Allow the deletions</h2>
+  <p>The last copy was stopped because it would have deleted branches or tags from the copy that the original no longer has, so the copy was left untouched. If you really did remove them from the original, allow this one run to delete them. Later copies are guarded again.</p>
+  <form class="inline" method="post" action="/mirrors/{{.Data.Mirror}}/sync">
+    {{template "csrf" $}}
+    <input type="hidden" name="back" value="{{.Data.Back}}">
+    <label class="choice"><input type="checkbox" name="allow_prune" value="1" required> I removed those branches and tags from the original on purpose.</label>
+    <button class="btn btn-small btn-danger" type="submit">Copy now and delete them</button>
+  </form>
+</section>
+{{end}}
 <h2>Recent copies</h2>
 {{range .Data.Runs}}
 <section class="card">

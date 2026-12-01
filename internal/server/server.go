@@ -52,6 +52,9 @@ type Job struct {
 	Rules   []string
 	Repos   []string
 	Trigger string
+	// AllowPrune bypasses the mass ref deletion guard for this job's runs
+	// only (a one-off "allow the deletions" request from the web UI).
+	AllowPrune bool
 }
 
 // Server runs the gitmirror daemon. Set the exported fields before calling
@@ -104,7 +107,7 @@ type Server struct {
 
 	mu          sync.Mutex
 	lastResolve map[string][]resolve.Pair // rule -> pairs of its last full resolve
-	schedQueue  []string                  // rules waiting in the scheduled lane
+	schedQueue  []schedItem               // rules waiting in the scheduled lane
 	schedWake   chan struct{}
 	whPending   map[string]*whItem // (rule, repo) -> pending webhook job
 	whOrder     []*whItem

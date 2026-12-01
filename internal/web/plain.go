@@ -53,7 +53,8 @@ var explanations = []struct {
 			"If the original was emptied on purpose, delete the copy by hand or remove the mirror."},
 	{[]string{"refusing to push. if the source really dropped them", "destination refs (guard"},
 		"This update would delete many branches or tags from the copy at once, so gitmirror stopped to be safe. " +
-			"If they really were removed from the original, an administrator can run `gitmirror sync --allow-prune` once to allow it."},
+			"If they really were removed from the original, open the copy's page and use “Allow the deletions” " +
+			"(or run `gitmirror sync --allow-prune` once)."},
 	{[]string{"source and destination are the same"},
 		"The original and the copy would be the same repository. Choose another destination account or site."},
 	{[]string{"is already the destination of rule", "is targeted by multiple sources"},

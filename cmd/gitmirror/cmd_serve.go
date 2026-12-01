@@ -91,7 +91,7 @@ On SIGINT/SIGTERM it stops scheduling, lets running syncs finish for up to
 				}
 				base := "http://" + uln.Addr().String()
 				c.logger.Info("web UI: " + base)
-				ui := &web.UI{App: a, Logger: c.logger, BaseURL: base, SyncNow: s.SyncNow, SyncAll: s.SyncAll}
+				ui := &web.UI{App: a, Logger: c.logger, BaseURL: base, SyncNow: s.SyncNow, SyncAll: s.SyncAll, SyncNowAllowPrune: func(rule string) error { return s.SyncNowAllowPrune(rule, true) }}
 				s.UIListener, s.UIHandler = uln, ui.Handler()
 			} else {
 				c.logger.Info("web UI is disabled (server.ui_listen: off)")

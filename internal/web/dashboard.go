@@ -12,6 +12,7 @@ import (
 
 	"gitmirror/internal/app"
 	"gitmirror/internal/config"
+	"gitmirror/internal/engine"
 	"gitmirror/internal/state"
 )
 
@@ -22,7 +23,10 @@ type pairView struct {
 	Status                   statusView
 	Last, LastAbs            string
 	Problem                  *problem
-	Progress                 *progressView // set while a copy is running
+	// NeedsPrune marks the last run stopped by the mass ref deletion guard:
+	// the copy was left untouched and a one-off allow-prune run can go ahead.
+	NeedsPrune bool
+	Progress   *progressView // set while a copy is running
 }
 
 // mirrorView is one mirror (rule) with the state of its pairs.
@@ -134,6 +138,7 @@ func (u *UI) pairView(ctx context.Context, snap *app.Snapshot, ps state.PairStat
 		if run.Status != state.RunOK && run.Status != state.RunRunning && run.Error != "" {
 			p := explain(run.Error)
 			pv.Problem = &p
+			pv.NeedsPrune = strings.Contains(run.Error, engine.MassDeletionMarker)
 		}
 	}
 	pv.Last, pv.LastAbs = relTime(now, ps.LastSuccess), absTime(ps.LastSuccess)
@@ -188,6 +193,11 @@ type pairData struct {
 	Mirror string
 	Pair   pairView
 	Runs   []runView
+	// CanPrune offers the one-off allow-deletions run: the last copy stopped
+	// at the guard and a daemon is there to run it.
+	CanPrune bool
+	// Back is the page to return to after starting that run.
+	Back string
 }
 
 func triggerLabel(t string) string {
@@ -229,7 +239,8 @@ func (u *UI) pairPage(w http.ResponseWriter, r *http.Request) {
 		u.serverError(w, r, err)
 		return
 	}
-	d := pairData{Mirror: k.Rule, Pair: pv}
+	d := pairData{Mirror: k.Rule, Pair: pv, Back: r.URL.RequestURI(),
+		CanPrune: u.SyncNowAllowPrune != nil && pv.NeedsPrune}
 	for _, run := range runs {
 		rv := runView{Started: relTime(now, run.Started), StartedAbs: absTime(run.Started),
 			Trigger: triggerLabel(run.Trigger), Status: runStatus(run)}
@@ -312,7 +323,28 @@ func back(r *http.Request, def string) string {
 
 func (u *UI) syncMirror(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if u.SyncNow == nil || u.App.Config().RuleOrigin(name) == "" {
+	if u.App.Config().RuleOrigin(name) == "" {
+		u.notFound(w, r)
+		return
+	}
+	// The pair page's explicit "allow the deletions" action: that run may
+	// delete destination refs beyond the guard, like `sync --allow-prune`.
+	if r.PostFormValue("allow_prune") == "1" {
+		if u.SyncNowAllowPrune == nil {
+			u.notFound(w, r)
+			return
+		}
+		if err := u.SyncNowAllowPrune(name); err != nil {
+			u.log().Warn("web UI: sync now (allow prune)", "mirror", name, "err", err)
+			u.setFlash(w, r, FlashError, "gitmirror could not start copying "+name+". See the gitmirror log.")
+		} else {
+			u.markSyncAsked()
+			u.setFlash(w, r, FlashInfo, "Copying "+name+" now, allowed to delete the branches and tags the original no longer has. This page updates by itself until it is done.")
+		}
+		redirect(w, r, back(r, "/mirrors"))
+		return
+	}
+	if u.SyncNow == nil {
 		u.notFound(w, r)
 		return
 	}
