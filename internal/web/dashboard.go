@@ -463,3 +463,67 @@ func sortedNames[V any](m map[string]V) []string {
 	slices.Sort(out)
 	return out
 }
+
+// ---- mass Actions-off action ----
+
+// turnActionsOffPage confirms the sweep that turns Actions off in the copies
+// of every mirror whose policy says so, without waiting for their next run.
+func (u *UI) turnActionsOffPage(w http.ResponseWriter, r *http.Request) {
+	rules, copies, optedOut, err := u.App.DisableActionsPlan(r.Context())
+	if err != nil {
+		u.serverError(w, r, err)
+		return
+	}
+	d := confirmData{Back: "/mirrors", ButtonClass: "btn-primary"}
+	if rules == 0 {
+		d.Lines = []string{"Every mirror either keeps Actions enabled or has no copies yet, so there is nothing to turn off."}
+	} else {
+		d.Action = "/mirrors/turn-actions-off"
+		d.Button = "Turn Actions off"
+		d.Lines = []string{
+			fmt.Sprintf("This turns Actions off in %d copies across %d mirrors now, without copying anything.", copies, rules),
+			"The workflow files stay in the copies; only the repository's Actions setting changes, and copies whose site refuses the change are reported while the others still run.",
+		}
+	}
+	if len(optedOut) > 0 {
+		d.Lines = append(d.Lines, "These mirrors keep Actions enabled because they opted in: "+strings.Join(optedOut, ", ")+".")
+	}
+	u.render(w, r, "confirm", View{Title: "Turn Actions off in all copies", Section: "mirrors", Data: d})
+}
+
+func (u *UI) turnActionsOff(w http.ResponseWriter, r *http.Request) {
+	// The UI server allows 60s per response; stop before that and report.
+	ctx, cancel := context.WithTimeout(r.Context(), 50*time.Second)
+	defer cancel()
+	res, err := u.App.DisableActionsAll(ctx)
+	if err != nil {
+		u.serverError(w, r, err)
+		return
+	}
+	for _, f := range res.Failed {
+		u.log().Warn("web UI: Actions not turned off", "err", f)
+	}
+	for _, s := range res.Skipped {
+		u.log().Info("web UI: copy left alone", "why", s)
+	}
+	u.log().Info("web UI: Actions turned off in copies", "rules", res.Rules, "copies", res.Copies,
+		"opted_out", len(res.OptedOut), "failed", len(res.Failed), "skipped", len(res.Skipped), "stopped", res.Stopped)
+	msg := fmt.Sprintf("Actions are off in %d copies of %d mirrors.", res.Copies, res.Rules)
+	flash := FlashSuccess
+	if len(res.OptedOut) > 0 {
+		msg += fmt.Sprintf(" %d mirrors keep Actions enabled because they opted in.", len(res.OptedOut))
+	}
+	if len(res.Skipped) > 0 {
+		msg += fmt.Sprintf(" %d copies were left alone.", len(res.Skipped))
+	}
+	if n := len(res.Failed); n > 0 {
+		msg += fmt.Sprintf(" %d copies could not be changed; see the gitmirror log.", n)
+		flash = FlashError
+	}
+	if res.Stopped {
+		msg += " The time ran out before every copy was done; run it again to finish."
+		flash = FlashInfo
+	}
+	u.setFlash(w, r, flash, msg)
+	redirect(w, r, "/mirrors")
+}

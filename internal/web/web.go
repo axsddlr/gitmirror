@@ -160,6 +160,8 @@ func (u *UI) routes(mux *http.ServeMux) {
 	mux.Handle("GET /mirrors/{name}/delete", u.requireAuth(u.deleteMirrorPage))
 	mux.Handle("POST /mirrors/{name}/delete", u.requireAuth(u.deleteMirror))
 	mux.Handle("POST /mirrors/{name}/sync", u.requireAuth(u.syncMirror))
+	mux.Handle("GET /mirrors/turn-actions-off", u.requireAuth(u.turnActionsOffPage))
+	mux.Handle("POST /mirrors/turn-actions-off", u.requireAuth(u.turnActionsOff))
 
 	mux.Handle("GET /webhooks", u.requireAuth(u.webhooksPage))
 	mux.Handle("POST /webhooks/address", u.requireAuth(u.setPublicAddress))

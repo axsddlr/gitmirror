@@ -13,7 +13,7 @@
   </form>
   <div class="actions">
     <a class="btn" href="{{.Data.Back}}">Cancel</a>
-    <button class="btn btn-danger" type="submit" form="confirm-form">{{.Data.Button}}</button>
+    <button class="btn {{if .Data.ButtonClass}}{{.Data.ButtonClass}}{{else}}btn-danger{{end}}" type="submit" form="confirm-form">{{.Data.Button}}</button>
   </div>
   {{- else}}
   <div class="actions">

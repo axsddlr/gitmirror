@@ -84,7 +84,7 @@ All keys can be overridden per rule.
 | `delete_missing_releases` | bool | `false` | none | Delete destination releases (ones gitmirror created) that no longer exist at the source. |
 | `max_ref_deletions` | int | `5` | `>= 0` | Mass ref deletion guard, count part: a run is aborted (status `aborted`, nothing pushed) when it would delete more than this many destination branches/tags **and** more than `max_ref_deletions_percent` of them. `sync --allow-prune` bypasses the guard for one run; in the web UI, the copy's page offers **Allow the deletions** for the same one-off run. |
 | `max_ref_deletions_percent` | int | `50` | `1..100` | Mass ref deletion guard, percentage part (of the destination's branches and tags before the push). |
-| `disable_actions` | bool | `true` | none | Turn Actions off in every copy, so the workflow files that come with the code (`.github/workflows`, `.gitea/workflows`) cannot run there. The files are still copied; only the repository's Actions setting changes. A rule opts in to keeping them with `disable_actions: false`. See the note under `rules[].disable_actions`. |
+| `disable_actions` | bool | `true` | none | Turn Actions off in every copy, so the workflow files that come with the code (`.github/workflows`, `.gitea/workflows`) cannot run there. The files are still copied; only the repository's Actions setting changes. A rule opts in to keeping them with `disable_actions: false`. Each mirror applies it at its next run; the **Turn Actions off in all copies** action on the Mirrors page applies it to existing copies right away, for the mirrors whose policy says so. See the note under `rules[].disable_actions`. |
 
 ## `server`
 

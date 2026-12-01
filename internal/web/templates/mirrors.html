@@ -2,6 +2,7 @@
 {{- $d := .Data}}
 <div class="page-head">
   <h1>Mirrors</h1>
+  {{if $d.List}}<a class="btn" href="/mirrors/turn-actions-off">Turn Actions off in all copies</a>{{end}}
   {{if $d.Sites}}<a class="btn btn-primary" href="/mirrors/new">New mirror</a>{{end}}
 </div>
 <p class="lead">A mirror copies repositories from one site to another, one way, and keeps the copies up to date.</p>

@@ -406,6 +406,9 @@ type confirmData struct {
 	Action string
 	Button string
 	Back   string
+	// ButtonClass overrides the confirm button's style (default btn-danger):
+	// a reversible action, such as turning Actions off, is not destructive.
+	ButtonClass string
 	// Check, when set, is a checkbox inside the confirmation form that
 	// changes what the action destroys (e.g. also delete the copies).
 	Check *confirmCheck

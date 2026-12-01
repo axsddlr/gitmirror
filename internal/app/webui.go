@@ -13,6 +13,7 @@ import (
 	"gitmirror/internal/engine"
 	"gitmirror/internal/forge"
 	"gitmirror/internal/resolve"
+	"gitmirror/internal/state"
 )
 
 // Settings keys of the server settings managed in the web UI. Each one is
@@ -410,6 +411,127 @@ func (a *App) DeleteMirror(ctx context.Context, name string, removeCopies bool) 
 	}
 	if err := a.UpdateUI(ctx, func(c *UIConfig) error { return c.DeleteRule(name) }); err != nil {
 		return res, err
+	}
+	return res, nil
+}
+
+// disableActionsTimeout bounds one destination's settings update during the
+// mass action, so one unresponsive site cannot stall the whole sweep.
+const disableActionsTimeout = 20 * time.Second
+
+// DisableActionsResult reports what DisableActionsAll did.
+type DisableActionsResult struct {
+	// Rules is the number of mirrors whose policy turns Actions off and that
+	// have copies; Copies is the number of destinations it changed.
+	Rules, Copies int
+	// OptedOut lists the mirrors that keep Actions (disable_actions: false);
+	// their copies were not touched.
+	OptedOut []string
+	// Skipped lists destinations it left alone, as "site: owner/name: reason".
+	Skipped []string
+	// Failed lists destinations it could not change, as
+	// "site: owner/name: reason".
+	Failed []string
+	// Stopped reports that the time budget ran out before every copy was done.
+	Stopped bool
+}
+
+// DisableActionsAll turns Actions off in the copies of every mirror whose
+// effective policy says so, without waiting for each mirror's next run. It
+// respects the per-rule opt-in: copies of rules with disable_actions: false
+// are never touched. It is idempotent, so running it again is harmless, and it
+// only changes the repositories recorded as copies of a configured mirror.
+// disableActionsTarget is one mirror whose policy turns Actions off, with its
+// recorded copies.
+type disableActionsTarget struct {
+	rule  string
+	pairs []state.PairState
+}
+
+// disableActionsTargets groups the copies of every configured mirror whose
+// effective policy turns Actions off, and lists the mirrors that opted in.
+func (a *App) disableActionsTargets(ctx context.Context) ([]disableActionsTarget, []string, error) {
+	var targets []disableActionsTarget
+	var optedOut []string
+	snap := a.Snapshot()
+	pairs, err := a.Store.Pairs(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	byRule := map[string][]state.PairState{}
+	for _, ps := range pairs {
+		byRule[ps.Key.Rule] = append(byRule[ps.Key.Rule], ps)
+	}
+	for _, r := range snap.Config.Rules {
+		if !r.Effective(snap.Config.Defaults).DisableActions {
+			optedOut = append(optedOut, r.Name)
+			continue
+		}
+		if copies := byRule[r.Name]; len(copies) > 0 {
+			targets = append(targets, disableActionsTarget{rule: r.Name, pairs: copies})
+		}
+	}
+	return targets, optedOut, nil
+}
+
+// DisableActionsPlan reports what DisableActionsAll would change: how many
+// mirrors and copies it would touch, and which mirrors keep Actions because
+// they opted in.
+func (a *App) DisableActionsPlan(ctx context.Context) (rules, copies int, optedOut []string, err error) {
+	targets, optedOut, err := a.disableActionsTargets(ctx)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	for _, t := range targets {
+		rules++
+		copies += len(t.pairs)
+	}
+	return rules, copies, optedOut, nil
+}
+
+func (a *App) DisableActionsAll(ctx context.Context) (DisableActionsResult, error) {
+	var res DisableActionsResult
+	snap := a.Snapshot()
+	targets, optedOut, err := a.disableActionsTargets(ctx)
+	if err != nil {
+		return res, err
+	}
+	res.OptedOut = optedOut
+	for _, t := range targets {
+		res.Rules++
+		for _, ps := range t.pairs {
+			if ctx.Err() != nil {
+				res.Stopped = true
+				return res, nil
+			}
+			k := ps.Key
+			loc := k.DstForge + ": " + k.DstRepo
+			owner, repo, ok := strings.Cut(k.DstRepo, "/")
+			if !ok || owner == "" || repo == "" {
+				res.Failed = append(res.Failed, loc+": invalid destination name")
+				continue
+			}
+			if _, owned, err := a.Store.OwnershipOf(ctx, k.DstForge, k.DstRepo); err != nil {
+				return res, err
+			} else if !owned {
+				res.Skipped = append(res.Skipped, loc+": not a copy gitmirror made or adopted")
+				continue
+			}
+			p, ok := snap.Providers[k.DstForge]
+			if !ok {
+				res.Failed = append(res.Failed, loc+": the site is no longer configured")
+				continue
+			}
+			f := false
+			cctx, cancel := context.WithTimeout(ctx, disableActionsTimeout)
+			err := p.UpdateRepoSettings(cctx, owner, repo, forge.Settings{Actions: &f})
+			cancel()
+			if err != nil {
+				res.Failed = append(res.Failed, loc+": "+err.Error())
+				continue
+			}
+			res.Copies++
+		}
 	}
 	return res, nil
 }
