@@ -406,6 +406,14 @@ type confirmData struct {
 	Action string
 	Button string
 	Back   string
+	// Check, when set, is a checkbox inside the confirmation form that
+	// changes what the action destroys (e.g. also delete the copies).
+	Check *confirmCheck
+}
+
+// confirmCheck is the optional checkbox of a confirm page.
+type confirmCheck struct {
+	Name, Label string
 }
 
 func (u *UI) siteDeleteView(name string, used []string) View {

@@ -4,17 +4,22 @@
 <section class="card{{if .Data.Action}} danger-zone{{end}}">
   {{- range .Data.Lines}}<p>{{.}}</p>{{end}}
   {{- if .Data.Items}}<ul>{{range .Data.Items}}<li>{{.}}</li>{{end}}</ul>{{end}}
-  <div class="actions">
   {{- if .Data.Action}}
+  <form id="confirm-form" method="post" action="{{.Data.Action}}">
+    {{template "csrf" .}}
+    {{- with .Data.Check}}
+    <p class="choice"><label><input type="checkbox" name="{{.Name}}" value="1"> {{.Label}}</label></p>
+    {{- end}}
+  </form>
+  <div class="actions">
     <a class="btn" href="{{.Data.Back}}">Cancel</a>
-    <form method="post" action="{{.Data.Action}}">
-      {{template "csrf" .}}
-      <button class="btn btn-danger" type="submit">{{.Data.Button}}</button>
-    </form>
-  {{- else}}
-    <a class="btn" href="{{.Data.Back}}">Back</a>
-  {{- end}}
+    <button class="btn btn-danger" type="submit" form="confirm-form">{{.Data.Button}}</button>
   </div>
+  {{- else}}
+  <div class="actions">
+    <a class="btn" href="{{.Data.Back}}">Back</a>
+  </div>
+  {{- end}}
 </section>
 </div>
 {{end}}

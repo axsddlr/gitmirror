@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -322,4 +323,93 @@ func (u *UIConfig) withServerSettings() *config.Config {
 		c.Server.WebhookSecret = u.webhookSecret
 	}
 	return &c
+}
+
+// DeleteMirrorResult reports what DeleteMirror did with the destination
+// repositories of the removed rule.
+type DeleteMirrorResult struct {
+	// Deleted is the number of destination repositories gitmirror owned and
+	// deleted; Missing is the number already gone from their site.
+	Deleted, Missing int
+	// Kept is the number of destinations gitmirror does not own (it neither
+	// created nor adopted them); they are never touched.
+	Kept int
+	// Failed lists destinations that could not be deleted, as
+	// "site: owner/name: reason".
+	Failed []string
+}
+
+// DeleteMirror deletes a rule added in the web UI. With removeCopies it first
+// deletes the rule's destination repositories on their sites and forgets
+// their ownership: only destinations recorded as owned by gitmirror (it
+// created or adopted them) are deleted, so a repository that existed before
+// the mirror is never touched. A destination that cannot be deleted is
+// reported in Failed and does not stop the others or the rule's removal.
+func (a *App) DeleteMirror(ctx context.Context, name string, removeCopies bool) (DeleteMirrorResult, error) {
+	var res DeleteMirrorResult
+	// Check before touching any copy: a file-defined rule cannot be deleted
+	// here, so its copies must not be either.
+	switch a.Snapshot().Config.RuleOrigin(name) {
+	case "":
+		return res, fmt.Errorf("rule %q: %w", name, ErrUnknownEntry)
+	case config.OriginFile:
+		return res, fmt.Errorf("rule %q is %w and cannot be removed in the web UI", name, config.ErrFileDefined)
+	}
+	if removeCopies {
+		snap := a.Snapshot()
+		pairs, err := a.Store.Pairs(ctx)
+		if err != nil {
+			return res, err
+		}
+		for _, ps := range pairs {
+			k := ps.Key
+			if k.Rule != name {
+				continue
+			}
+			_, owned, err := a.Store.OwnershipOf(ctx, k.DstForge, k.DstRepo)
+			if err != nil {
+				return res, err
+			}
+			if !owned {
+				res.Kept++
+				continue
+			}
+			fail := func(why string) {
+				res.Failed = append(res.Failed, k.DstForge+": "+k.DstRepo+": "+why)
+			}
+			owner, repo, ok := strings.Cut(k.DstRepo, "/")
+			if !ok || owner == "" || repo == "" {
+				fail("invalid destination name")
+				continue
+			}
+			p, ok := snap.Providers[k.DstForge]
+			if !ok {
+				fail("the site is no longer configured")
+				continue
+			}
+			del, ok := p.(forge.RepoDeleter)
+			if !ok {
+				fail("the site cannot delete repositories")
+				continue
+			}
+			switch err := del.DeleteRepo(ctx, owner, repo); {
+			case errors.Is(err, forge.ErrNotFound):
+				res.Missing++
+			case err != nil:
+				fail(err.Error())
+				continue
+			default:
+				res.Deleted++
+			}
+			// The repository is gone (or already was): forget that gitmirror
+			// owned it, so a later mirror of the same name starts clean.
+			if err := a.Store.ReleaseOwnership(ctx, k.DstForge, k.DstRepo); err != nil {
+				fail("ownership not cleared: " + err.Error())
+			}
+		}
+	}
+	if err := a.UpdateUI(ctx, func(c *UIConfig) error { return c.DeleteRule(name) }); err != nil {
+		return res, err
+	}
+	return res, nil
 }

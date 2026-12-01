@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -280,15 +281,62 @@ func (u *UI) mirrorsPage(w http.ResponseWriter, r *http.Request) {
 		Data: mirrorsData{List: ms, Sites: len(u.App.Config().Forges), CanSync: u.SyncNow != nil}})
 }
 
+// mirrorCopies lists a mirror's destination repositories as the delete page
+// shows them, with how many gitmirror owns (created or adopted: only those
+// may be deleted) and how many it does not.
+func (u *UI) mirrorCopies(ctx context.Context, name string) (owned, kept int, items []string, err error) {
+	pairs, err := u.App.Store.Pairs(ctx)
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	for _, ps := range pairs {
+		if ps.Key.Rule != name {
+			continue
+		}
+		dst := ps.Key.DstForge + ": " + ps.Key.DstRepo
+		_, ok, err := u.App.Store.OwnershipOf(ctx, ps.Key.DstForge, ps.Key.DstRepo)
+		if err != nil {
+			return 0, 0, nil, err
+		}
+		if ok {
+			owned++
+			items = append(items, dst)
+			continue
+		}
+		kept++
+		items = append(items, dst+" (not created by gitmirror; it is left alone)")
+	}
+	return owned, kept, items, nil
+}
+
 func (u *UI) deleteMirrorPage(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if !u.editableMirror(w, r, name) {
 		return
 	}
-	u.render(w, r, "confirm", View{Title: "Delete mirror " + name, Section: "mirrors", Data: confirmData{
-		Lines: []string{"The copies already made are kept; gitmirror just stops updating them.",
-			"You can delete the copies on their site by hand if you no longer need them."},
-		Action: "/mirrors/" + name + "/delete", Button: "Delete mirror", Back: "/mirrors"}})
+	owned, kept, items, err := u.mirrorCopies(r.Context(), name)
+	if err != nil {
+		u.serverError(w, r, err)
+		return
+	}
+	d := confirmData{Items: items, Action: "/mirrors/" + name + "/delete", Button: "Delete mirror", Back: "/mirrors",
+		Lines: []string{"The mirror stops updating the copies listed here."}}
+	switch {
+	case len(items) == 0:
+		d.Lines = append(d.Lines, "No copies have been made yet, so there is nothing to delete on a site.")
+	case owned == 0:
+		d.Lines = append(d.Lines, "None of them was created by gitmirror, so deleting this mirror leaves them alone.")
+	default:
+		d.Lines = append(d.Lines, fmt.Sprintf(
+			"gitmirror created or adopted %d of them. Tick the box to delete those on their sites as well; that cannot be undone.", owned))
+		d.Check = &confirmCheck{Name: "copies",
+			Label: fmt.Sprintf("Also delete the %d copies gitmirror created or adopted", owned)}
+		if kept > 0 {
+			d.Lines = append(d.Lines, fmt.Sprintf(
+				"The other %d were not created by gitmirror and are always left alone.", kept))
+		}
+	}
+	u.render(w, r, "confirm", View{Title: "Delete mirror " + name, Section: "mirrors", Data: d})
 }
 
 func (u *UI) deleteMirror(w http.ResponseWriter, r *http.Request) {
@@ -296,7 +344,10 @@ func (u *UI) deleteMirror(w http.ResponseWriter, r *http.Request) {
 	if !u.editableMirror(w, r, name) {
 		return
 	}
-	err := u.App.UpdateUI(r.Context(), func(c *app.UIConfig) error { return c.DeleteRule(name) })
+	// The confirm page's inline checkbox: also delete the copies gitmirror
+	// owns on their sites.
+	removeCopies := r.PostFormValue("copies") == "1"
+	res, err := u.App.DeleteMirror(r.Context(), name, removeCopies)
 	switch {
 	case errors.Is(err, config.ErrFileDefined):
 		u.fileDefined(w, r, "The mirror "+name)
@@ -308,8 +359,38 @@ func (u *UI) deleteMirror(w http.ResponseWriter, r *http.Request) {
 		u.serverError(w, r, err)
 		return
 	}
-	u.log().Info("web UI: mirror deleted", "mirror", name)
-	u.setFlash(w, r, FlashSuccess, "Mirror "+name+" deleted. The copies already made are kept.")
+	for _, f := range res.Failed {
+		u.log().Warn("web UI: copy not deleted", "mirror", name, "err", f)
+	}
+	u.log().Info("web UI: mirror deleted", "mirror", name, "copies_deleted", res.Deleted,
+		"copies_missing", res.Missing, "copies_kept", res.Kept, "copies_failed", len(res.Failed))
+	msg := "Mirror " + name + " deleted."
+	flash := FlashSuccess
+	switch {
+	case !removeCopies:
+		msg += " The copies already made are kept."
+	default:
+		switch {
+		case res.Deleted > 0:
+			msg += fmt.Sprintf(" %d copies were deleted.", res.Deleted)
+		case res.Missing > 0:
+			msg += " The copies were already gone."
+		case res.Kept > 0:
+			msg += " No copies were deleted."
+		case len(res.Failed) > 0:
+			msg += " No copies could be deleted."
+		default:
+			msg += " It had no copies yet."
+		}
+		if res.Kept > 0 {
+			msg += fmt.Sprintf(" %d copies gitmirror did not create were left alone.", res.Kept)
+		}
+		if n := len(res.Failed); n > 0 {
+			msg += fmt.Sprintf(" %d copies could not be deleted; see the gitmirror log.", n)
+			flash = FlashError
+		}
+	}
+	u.setFlash(w, r, flash, msg)
 	redirect(w, r, "/mirrors")
 }
 

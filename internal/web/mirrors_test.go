@@ -323,7 +323,9 @@ func TestDeleteMirrorKeepsDestination(t *testing.T) {
 	}
 	c := w.admin()
 	confirm := c.get("/mirrors/m1/delete")
-	mustContain(t, confirm, "The copies already made are kept; gitmirror just stops updating them.", "btn-danger")
+	// The page shows the copy and offers to delete it, unchecked by default.
+	mustContain(t, confirm, "The mirror stops updating the copies listed here.", "gitmirror created or adopted 1 of them",
+		"git-example-com: carol/one", `name="copies"`, "btn-danger")
 	r := c.postForm("/mirrors/m1/delete", "/mirrors/m1/delete", nil)
 	if r.code != http.StatusSeeOther {
 		t.Fatalf("delete = %d\n%.3000s", r.code, r.body)

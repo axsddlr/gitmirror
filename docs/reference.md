@@ -10,6 +10,10 @@ destroy data.
 * **Ownership and `adopt`.** gitmirror records every destination repository it creates. It refuses
   to write to a pre-existing destination it did not create; set `adopt: true` on the rule to
   allow it (the adopted repository is then pruned like any mirror: refs missing at the source are removed).
+* **Deleting a mirror from the web UI.** The confirmation page lists the mirror's copies and can,
+  with an inline checkbox, also delete them on their sites. Only destinations recorded as owned
+  (created or adopted by gitmirror) are deleted; a copy it did not create is always left alone, and
+  a copy that cannot be deleted is reported without stopping the others.
 * **Ownership is bound to the repository, not just its name.** With ownership gitmirror records the
   destination's repository id and the destination forge's base URL. If you delete a mirror and
   re-create it by hand (or restore it from a backup) under the same name, or point
