@@ -962,6 +962,16 @@ func (u *UI) changeFailed(w http.ResponseWriter, r *http.Request, f *Form, wz *w
 	case errors.Is(err, config.ErrFileDefined):
 		u.fileDefined(w, r, "The mirror "+wz.Name)
 		return
+	case errors.Is(err, app.ErrPreviewTimeout):
+		// The check gave up waiting for a site instead of returning a page
+		// that never arrives (it may be any site: the rules that copy to the
+		// same place are checked too). Nothing was saved.
+		u.log().Warn("web UI: preview timed out", "mirror", wz.Name, "err", err)
+		f.Fail("The check did not finish in time: a site did not answer. Nothing was saved. " +
+			"Try again; if it keeps happening, check on the Sites page that every site is reachable from the machine running gitmirror " +
+			"(the check also looks at the other mirrors that copy to the same place).")
+		u.renderWizard(w, r, f, wz, stepOptions, 0)
+		return
 	case errors.Is(err, app.ErrUnknownEntry):
 		f.Fail("The mirror you were changing no longer exists. It may have been deleted meanwhile.")
 	case errors.Is(err, app.ErrConfig) && destinationProblem(err):

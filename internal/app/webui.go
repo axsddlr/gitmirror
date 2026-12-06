@@ -29,8 +29,22 @@ const (
 // checkTimeout bounds CheckForge.
 const checkTimeout = 30 * time.Second
 
-// previewTimeout bounds Preview, below the web UI's 60s write timeout.
-const previewTimeout = 45 * time.Second
+// previewTimeout bounds Preview from start to finish: resolving the rule (and
+// the rules that share its destination), planning the pairs and returning the
+// result. It leaves headroom under the web UI's 60s write timeout, so a forge
+// that stops answering can never leave the browser waiting for a page that
+// never arrives. It is a variable so tests can shorten it.
+var previewTimeout = 45 * time.Second
+
+// previewResolveTimeout is the part of previewTimeout that resolving the
+// rules may use. A forge that does not answer must not consume the time the
+// plan needs.
+var previewResolveTimeout = 30 * time.Second
+
+// ErrPreviewTimeout is returned by Preview when a forge did not answer in
+// time. Nothing was saved; the web UI shows it as a plain message on the
+// options step.
+var ErrPreviewTimeout = errors.New("a site did not answer in time")
 
 // PreviewLimit is the most pairs Preview plans; the rest are only counted
 // (len(Resolve.Pairs) - len(Reports)).
@@ -74,7 +88,10 @@ func (a *App) CheckForge(ctx context.Context, name string, f config.Forge) (logi
 // Nothing is persisted and the current snapshot stays: the plan reads the
 // forges' APIs and the state store only, fetches no git data, leaves the
 // git cache alone and never waits for a running sync. It plans at most
-// PreviewLimit pairs (Reports) and is bounded by a 45s timeout.
+// PreviewLimit pairs (Reports) and is bounded end to end by previewTimeout,
+// so it always answers: resolving the rules may use previewResolveTimeout of
+// that, and a forge that does not answer within it stops the preview with
+// ErrPreviewTimeout instead of leaving the request hanging.
 //
 // The rules sharing the rule's destination forge (and those that could
 // mirror back into its source) are resolved too, so a destination another
@@ -82,8 +99,13 @@ func (a *App) CheckForge(ctx context.Context, name string, f config.Forge) (logi
 // Only rule's pairs, drops and errors are returned. An unknown rule wraps
 // ErrNoMatch.
 func (a *App) Preview(ctx context.Context, fn func(*UIConfig) error, rule string) (*SyncResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
+	defer cancel()
 	eff, provs, err := a.candidate(ctx, fn)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w (%s)", ErrPreviewTimeout, previewTimeout)
+		}
 		return nil, err
 	}
 	var cand *config.Rule
@@ -101,7 +123,10 @@ func (a *App) Preview(ctx context.Context, fn func(*UIConfig) error, rule string
 			related = append(related, r.Name)
 		}
 	}
-	all := resolve.Resolve(ctx, eff, provs, related...)
+	rctx, rcancel := context.WithTimeout(ctx, previewResolveTimeout)
+	all := resolve.Resolve(rctx, eff, provs, related...)
+	stalled := errors.Is(rctx.Err(), context.DeadlineExceeded)
+	rcancel()
 	res := resolve.Result{Complete: map[string]bool{rule: all.Complete[rule]}}
 	for _, p := range all.Pairs {
 		if p.Rule == rule {
@@ -118,11 +143,18 @@ func (a *App) Preview(ctx context.Context, fn func(*UIConfig) error, rule string
 			res.Errors = append(res.Errors, e)
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, previewTimeout)
-	defer cancel()
+	if stalled && !all.Complete[rule] {
+		// The rule could not be resolved at all, so there is nothing to
+		// show. Another rule sharing the destination may be the one that
+		// stopped answering; saying so would need per-rule timing.
+		return nil, fmt.Errorf("%w (%s)", ErrPreviewTimeout, previewResolveTimeout)
+	}
 	plan := res.Pairs[:min(len(res.Pairs), PreviewLimit)]
 	reports := a.Engine.Run(ctx, plan, engine.Options{DryRun: true, PlanOnly: true, Trigger: "preview",
 		Providers: provs, ForgeURLs: ForgeURLs(eff)})
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("%w (%s)", ErrPreviewTimeout, previewTimeout)
+	}
 	return &SyncResult{Resolve: res, Reports: reports}, nil
 }
 

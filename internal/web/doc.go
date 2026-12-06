@@ -22,7 +22,9 @@
 //   - /mirrors (dashboard.go, wizard.go): rules, and the step-by-step
 //     mirror form that previews with App.Preview before Save. The preview
 //     only plans (forge APIs and the state store, no git fetch, no cache
-//     lock), at most app.PreviewLimit repositories, within 45 seconds.
+//     lock), at most app.PreviewLimit repositories, bounded end to end by
+//     app's previewTimeout: a site that stops answering makes the page say
+//     so (app.ErrPreviewTimeout) instead of leaving the browser waiting.
 //   - /webhooks (webhooks.go): public address and webhook secret (stored by
 //     the App when the config file has none) and "Set up webhooks for me":
 //     one organisation webhook for a mirror that copies a whole
